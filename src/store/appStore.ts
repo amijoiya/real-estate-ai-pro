@@ -97,7 +97,7 @@ function seed(): AppState {
     id: "p-crestline",
     name: "Crestline Residence",
     address: "5 Crestline Ave",
-    status: "failed",
+    status: "draft",
     createdAt: iso(8000),
     updatedAt: iso(600),
     coverSrc: exteriorBefore,
@@ -109,7 +109,6 @@ function seed(): AppState {
       projectId: p1.id,
       name: "front-elevation.jpg",
       src: exteriorBefore,
-      editedSrc: exteriorAfter,
       appliedTools: ["auto-enhance", "twilight"],
       qualityScore: 96,
     }),
@@ -125,13 +124,19 @@ function seed(): AppState {
       projectId: p2.id,
       name: "living-room.jpg",
       src: interiorEmpty,
-      editedSrc: interiorStaged,
       appliedTools: ["virtual-staging"],
       qualityScore: 92,
     }),
     seedImage({ projectId: p2.id, name: "living-room-wide.jpg", src: interiorEmpty }),
     seedImage({ projectId: p3.id, name: "empty-lounge.jpg", src: interiorEmpty }),
-    seedImage({ projectId: p4.id, name: "rear-yard.cr2", src: exteriorBefore, isRaw: true, format: "CR2", bytes: 38_200_000 }),
+    seedImage({
+      projectId: p4.id,
+      name: "rear-yard.cr2",
+      src: exteriorBefore,
+      isRaw: true,
+      format: "CR2",
+      bytes: 38_200_000,
+    }),
   ];
 
   for (const project of [p1, p2, p3, p4]) {
@@ -160,18 +165,6 @@ function seed(): AppState {
       progress: 62,
       createdAt: iso(4),
       provider: "demo",
-    },
-    {
-      id: uid(),
-      imageId: images[5]!.id,
-      imageName: images[5]!.name,
-      projectId: p4.id,
-      tool: "hdr",
-      status: "failed",
-      progress: 100,
-      createdAt: iso(600),
-      provider: "demo",
-      message: "RAW decode unavailable in demo mode",
     },
   ];
 
@@ -288,7 +281,7 @@ export const store = {
     emit();
   },
 
-  enqueue(imageId: string, tool: ToolId): ProcessingJob {
+  enqueue(imageId: string, tool: ToolId, presetId?: string): ProcessingJob {
     const image = state.images.find((i) => i.id === imageId);
     const job: ProcessingJob = {
       id: uid(),
@@ -296,10 +289,13 @@ export const store = {
       imageName: image?.name ?? "image",
       projectId: image?.projectId ?? "",
       tool,
+      presetId,
       status: "queued",
       progress: 0,
       createdAt: new Date().toISOString(),
-      provider: aiProcessingService.activeProvider().id,
+      provider: tool === "auto-enhance"
+        ? "local-python"
+        : aiProcessingService.activeProvider().id,
     };
     state.jobs = [job, ...state.jobs];
     emit();
@@ -309,6 +305,12 @@ export const store = {
   updateJob(id: string, patch: Partial<ProcessingJob>) {
     state.jobs = state.jobs.map((j) => (j.id === id ? { ...j, ...patch } : j));
     emit();
+  },
+  retryJob(id: string) {
+    const job = state.jobs.find((item) => item.id === id);
+    if (!job || job.status !== "failed") return;
+    store.updateJob(id, { status: "queued", progress: 0 });
+    runJob(id);
   },
   clearCompletedJobs() {
     state.jobs = state.jobs.filter((j) => j.status !== "completed");
@@ -334,20 +336,55 @@ function runJob(jobId: string) {
     const job = state.jobs.find((j) => j.id === jobId);
     if (!job || job.status === "completed" || job.status === "failed") return;
     const next = Math.min(100, job.progress + 8 + Math.random() * 16);
-    const status = next >= 100 ? "completed" : "processing";
+    const status = "processing";
     store.updateJob(jobId, { progress: Math.round(next), status });
-    if (status === "completed") {
-      const image = state.images.find((i) => i.id === job.imageId);
-      if (image) {
-        store.updateImage(image.id, {
-          appliedTools: Array.from(new Set([...image.appliedTools, job.tool])),
-          qualityScore: 88 + Math.round(Math.random() * 11),
-        });
-      }
-      store.incrementUsage(1);
+    if (next >= 100) {
+      void finishJob(jobId);
       return;
     }
     setTimeout(tick, 260 + Math.random() * 240);
   };
   setTimeout(tick, 200);
+}
+
+async function finishJob(jobId: string) {
+  const job = state.jobs.find((item) => item.id === jobId);
+  const image = job ? state.images.find((item) => item.id === job.imageId) : undefined;
+  if (!job || !image) return;
+
+  try {
+    const result = await aiProcessingService.process({
+      imageId: image.id,
+      fileName: image.name,
+      src: image.src,
+      rawSrc: image.rawSrc,
+      tool: job.tool,
+      settings: image.settings,
+      assets: {
+        twilight: DEMO_ASSETS.exteriorAfter,
+        staged: DEMO_ASSETS.interiorStaged,
+      },
+    });
+    const currentJob = state.jobs.find((item) => item.id === jobId);
+    if (!currentJob || currentJob.status === "failed") return;
+    store.updateImage(image.id, {
+      appliedTools: Array.from(new Set([...image.appliedTools, job.tool])),
+      editedSrc: result.editedSrc ?? image.editedSrc,
+      demoRender: result.editedSrc ? undefined : {
+        filter: result.filter,
+        overlay: result.overlay,
+        overlayOpacity: result.overlayOpacity,
+        replacementSrc: result.replacementSrc,
+        note: result.note,
+        provider: job.provider,
+        renderedAt: new Date().toISOString(),
+      },
+      qualityScore: 88 + Math.round(Math.random() * 11),
+    });
+    store.updateJob(jobId, { status: "completed", progress: 100 });
+    store.incrementUsage(1);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Demo processing failed.";
+    store.updateJob(jobId, { status: "failed", progress: 100, message });
+  }
 }

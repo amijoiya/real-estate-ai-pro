@@ -13,9 +13,7 @@ import {
 
 import exteriorAfter from "@/assets/exterior-after.jpg";
 import exteriorBefore from "@/assets/exterior-before.jpg";
-import interiorEmpty from "@/assets/interior-empty.jpg";
 import interiorStaged from "@/assets/interior-staged.jpg";
-import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import { PricingPlans } from "@/components/PricingPlans";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { SiteHeader } from "@/components/site/SiteHeader";
@@ -121,8 +119,7 @@ function Landing() {
               Demo processing mode
             </Badge>
             <h1 className="mt-5 font-display text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl lg:text-6xl">
-              Professional AI real estate{" "}
-              <span className="text-primary">photo editing</span>
+              Professional AI real estate <span className="text-primary">photo editing</span>
             </h1>
             <p className="mt-5 max-w-xl text-lg text-muted-foreground">
               Enhance, re-sky, stage and dusk-convert an entire shoot before the seller gets home.
@@ -154,12 +151,10 @@ function Landing() {
             </dl>
           </div>
           <div className="relative">
-            <BeforeAfterSlider
-              beforeSrc={exteriorBefore}
-              afterSrc={exteriorAfter}
-              className="aspect-[16/10] shadow-[var(--shadow-elevated)]"
-              beforeLabel="Straight out of camera"
-              afterLabel="PIXORA AI"
+            <img
+              src={exteriorBefore}
+              alt="Modern stone home beneath an overcast sky"
+              className="aspect-[16/10] w-full rounded-xl object-cover shadow-[var(--shadow-elevated)]"
             />
           </div>
         </div>
@@ -168,36 +163,37 @@ function Landing() {
       <section id="showcase" className="border-y border-border bg-card/30 py-16 sm:py-20">
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6">
           <h2 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
-            Drag to see the difference
+            Real estate photo examples
           </h2>
           <p className="mt-3 max-w-2xl text-muted-foreground">
-            Every transformation below was produced with a single preset. Grab the handle and
-            compare.
+            Standalone photos are shown below. Matched before-and-after comparisons will return
+            when verified source pairs are available.
           </p>
           <div className="mt-10 grid gap-6 lg:grid-cols-2">
             <div>
-              <BeforeAfterSlider
-                beforeSrc={exteriorBefore}
-                afterSrc={exteriorAfter}
-                className="aspect-[16/10]"
-                beforeLabel="Grey sky"
-                afterLabel="Twilight"
-              />
+              <div className="overflow-hidden rounded-xl border border-border bg-muted">
+                <img
+                  src={exteriorAfter}
+                  alt="Modern home exterior at twilight"
+                  className="aspect-[16/10] w-full object-cover"
+                  loading="lazy"
+                />
+              </div>
               <p className="mt-3 text-sm text-muted-foreground">
-                Day to dusk + sky replacement + window glow
+                Twilight exterior photograph
               </p>
             </div>
             <div>
-              <BeforeAfterSlider
-                beforeSrc={interiorEmpty}
-                afterSrc={interiorStaged}
-                orientation="vertical"
-                className="aspect-[16/10]"
-                beforeLabel="Empty"
-                afterLabel="Staged"
-              />
+              <div className="overflow-hidden rounded-xl border border-border bg-muted">
+                <img
+                  src={interiorStaged}
+                  alt="Scandinavian-style furnished living room"
+                  className="aspect-[16/10] w-full object-cover"
+                  loading="lazy"
+                />
+              </div>
               <p className="mt-3 text-sm text-muted-foreground">
-                Virtual staging — living room, Scandinavian
+                Scandinavian-style living-room photograph
               </p>
             </div>
           </div>

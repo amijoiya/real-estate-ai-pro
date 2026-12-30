@@ -53,9 +53,7 @@ export function BeforeAfterSlider({
     };
   }, [dragging, move]);
 
-  const clip = vertical
-    ? `inset(${pos}% 0 0 0)`
-    : `inset(0 0 0 ${pos}%)`;
+  const clip = vertical ? `inset(${pos}% 0 0 0)` : `inset(0 0 0 ${pos}%)`;
 
   return (
     <div

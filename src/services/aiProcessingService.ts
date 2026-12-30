@@ -7,6 +7,7 @@
  * single `registerProvider` + `useProvider` call; no UI code changes.
  */
 import type { EditSettings, ToolId } from "./types";
+import { isRawFile } from "./rawConnector";
 
 export interface RenderResult {
   /** CSS filter applied to the preview canvas. */
@@ -16,12 +17,16 @@ export interface RenderResult {
   overlayOpacity?: number | undefined;
   /** Optional full replacement image (staging / twilight demo assets). */
   replacementSrc?: string | undefined;
+  /** Actual processed image returned by a live provider. */
+  editedSrc?: string | undefined;
   note: string;
 }
 
 export interface ProcessRequest {
   imageId: string;
+  fileName: string;
   src: string;
+  rawSrc?: string | undefined;
   tool: ToolId;
   settings: EditSettings;
   /** Demo-only hints so the simulation can swap in matching sample assets. */
@@ -111,9 +116,64 @@ export const demoProvider: AiProvider = {
   },
 };
 
+/** Real local Python image enhancement provider. */
+export const localPythonProvider: AiProvider = {
+  id: "local-python",
+  label: "Local Python Image Processor",
+  mode: "live",
+  latency: 1200,
+  async process(req) {
+    if (req.tool !== "auto-enhance") {
+      throw new Error("Local Python currently supports Auto Enhance only.");
+    }
+
+    const raw = isRawFile(req.fileName);
+    const sourceUrl = raw ? req.rawSrc : req.src;
+    if (!sourceUrl) {
+      throw new Error(
+        "The original RAW file is unavailable. Upload this RAW image again before enhancing it.",
+      );
+    }
+
+    const originalResponse = await fetch(sourceUrl);
+
+    if (!originalResponse.ok) {
+      throw new Error("Could not read the original image.");
+    }
+
+    const originalBlob = await originalResponse.blob();
+    const formData = new FormData();
+
+    formData.append("file", originalBlob, req.fileName);
+
+    const response = await fetch("http://127.0.0.1:8000/api/enhance", {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      throw new Error(`Python backend error (${response.status}): ${errorBody}`);
+    }
+
+    const processedBlob = await response.blob();
+
+    if (!processedBlob.type.startsWith("image/")) {
+      throw new Error("Python backend did not return a valid image.");
+    }
+
+    return {
+      filter: "none",
+      editedSrc: URL.createObjectURL(processedBlob),
+      note: "Successfully enhanced using the local Python image processor.",
+    };
+  },
+};
+
 /** Placeholder entries so the admin panel can demonstrate provider swapping. */
 export const providerCatalogue: AiProvider[] = [
   demoProvider,
+  localPythonProvider,
   {
     id: "provider-a",
     label: "Provider A (not connected)",
@@ -168,5 +228,8 @@ export const aiProcessingService = {
   registerProvider,
   useProvider,
   isDemoMode: () => activeProvider().mode === "demo",
-  process: (req: ProcessRequest) => activeProvider().process(req),
+  process: (req: ProcessRequest) =>
+    req.tool === "auto-enhance"
+      ? localPythonProvider.process(req)
+      : activeProvider().process(req),
 };
