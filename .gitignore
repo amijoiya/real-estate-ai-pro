@@ -30,3 +30,23 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Local Python environment
+.venv/
+venv/
+
+# Local project backups
+PIXORA-CODE-BACKUP-*/
+PIXORA-RAW-BACKUP-*/
+
+# Local backup files
+*.backup
+*.backup-*
+
+# Python cache
+__pycache__/
+*.py[cod]

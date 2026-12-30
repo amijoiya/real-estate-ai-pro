@@ -27,9 +27,7 @@ export function PricingPlans({
               plan.highlight && "border-primary/60 shadow-[0_0_0_1px_var(--color-primary)]",
             )}
           >
-            {plan.highlight ? (
-              <Badge className="absolute -top-3 left-5">Most popular</Badge>
-            ) : null}
+            {plan.highlight ? <Badge className="absolute -top-3 left-5">Most popular</Badge> : null}
             <CardHeader>
               <CardTitle className="font-display text-lg">{plan.name}</CardTitle>
               <CardDescription>{plan.blurb}</CardDescription>

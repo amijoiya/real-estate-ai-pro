@@ -41,7 +41,7 @@ export function SiteFooter() {
               {col.links.map((l) => (
                 <li key={l.label}>
                   <Link
-                    to={l.to}
+                    to={l.to as string}
                     className="text-sm text-muted-foreground transition-colors hover:text-foreground"
                   >
                     {l.label}

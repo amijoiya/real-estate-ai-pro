@@ -1,41 +1,225 @@
-# Real Estate AI Pro
+﻿# PIXORA AI â€“ An AI-Powered Real Estate Image Enhancement Platform
 
-Build PIXORA AI ("Professional AI Real Estate Photo Editing"), a modern, premium AI-assisted real estate photo editing SaaS platform.
+## Project Overview
 
-Include:
-1. Landing Page: Hero with 'Start Editing' and 'View Demo' CTAs, interactive before/after image comparison showcase, feature breakdowns (AI Enhancements, Sky Replacement, Day to Dusk/Twilight, Virtual Staging, Bulk Processing), pricing tiers (Free, Starter, Pro, Business, Enterprise), FAQ, and footer.
-2. Authentication UI: Login, Sign Up, Forgot Password, and Google login placeholder with clean Supabase-ready auth structure.
-3. User Dashboard: Overview cards (Images Processed, Storage Used, Active Projects, Processing Jobs, Completed/Failed), recent projects list, quick actions.
-4. Project Management: Create/rename/delete projects, status badges (Draft, Uploading, Processing, Completed, Failed), grid & table views, batch downloads.
-5. Image Uploader: Drag-and-drop uploader supporting JPEG/PNG/TIFF and RAW formats (DNG, CR2, NEF, ARW) with upload progress, thumbnails, file metadata, and modular architecture for real RAW processing connectors.
-6. Interactive AI Editor:
-   - Canvas: High-res property photo preview with zoom, pan, fullscreen, split horizontal/vertical Before/After comparison slider.
-   - Left Sidebar: Tools (Auto Enhance, HDR, Exposure, Lens/Perspective Correction, Sky Replacement, Object/Reflection Removal, Twilight/Day to Dusk, Virtual Staging, TV/LCD Replacement, License Plate & Privacy Blur).
-   - Tool-specific controls: Sky library selector (Clear Blue, Sunset, Golden Hour, Twilight, Dawn), Virtual Staging (Room selector: Living Room, Bedroom, Kitchen, etc.; Styles: Modern, Scandinavian, Luxury, Minimalist), Twilight/Day-to-Dusk sliders.
-   - Right Panel: Presets, intensity slider, apply, regenerate, and reset controls.
-7. Bulk Processing & Queue: Multi-image selector, batch preset applicator, real-time simulated processing queue with progress bars, status breakdown, and quality check review.
-8. Storage & Usage Tracking: Storage breakdown (Originals, Edited, RAWs), Cloudflare R2-ready storage architecture, monthly quota progress bars, API usage statistics.
-9. Pricing & Subscription UI: Interactive pricing plans (Free, Starter, Pro, Business, Enterprise) ready for Stripe integration.
-10. Admin Dashboard: Overview metrics, user management, job queue monitoring, AI provider settings (modular abstraction for swapping AI models/APIs: Provider A, Provider B, Custom Models), system logs.
-11. Architecture: Clean modular AI processing service layer (`aiProcessingService`) with clearly labeled demo processing mode, toast notifications, responsive desktop/tablet/mobile design, and realistic architectural photography assets.
+PIXORA AI is a web-based real estate image enhancement platform designed to help users improve property photographs through image-processing tools and an intuitive editing interface.
 
-This project was built with [Lovable](https://lovable.dev).
+The platform provides a dashboard, project management, image editing controls, bulk-processing interface, and a Python-based image-processing backend.
 
-## Build with Lovable
+The project follows a modular architecture so that the current demo processing provider can be extended or replaced with real AI models in future development.
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/b7a4ab23-d70d-4ebf-94c9-4794277a2619).
+## Academic Information
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+| Detail | Information |
+|---|---|
+| University | The Islamia University of Bahawalpur |
+| Campus | Baghdad-ul-Jadeed Campus |
+| Department | Artificial Intelligence |
+| Semester | 3rd Semester |
+| Project Title | PIXORA AI â€“ An AI-Powered Real Estate Image Enhancement Platform |
+| Group Leader | Muhammad Amir |
+| Project Session | Fall 2026 |
 
-## Development
+## Group Members
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+| No. | Student Name | Roll Number |
+|---:|---|---|
+| 1 | Syed Danish | F25BARIN1M01258 |
+| 2 | Rehman Mehar | F25BARIN1M01243 |
+| 3 | Riyan Rajpoot | F25BARIN1M01261 |
+| 4 | Muhammad Usman | F25BARIN1M01257 |
+| 5 | Muhammad Sami | F25BARIN1M01278 |
+| 6 | Muhammad Yasir | F25BARIN1M01283 |
+| 7 | Husnain Khalid | F25BARIN1M01263 |
+| 8 | Rizwan Bashir | F25BARIN1M01290 |
+| 9 | Muhammad Amir | F25BARIN1M01245 |
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+## Main Features
+
+- Responsive landing page and application interface.
+- User authentication interface (login, signup and forgot password).
+- Dashboard for viewing projects and image-processing activity.
+- Project creation and management.
+- Image upload and preview interface.
+- Before-and-after image comparison.
+- Image editing controls, including auto enhancement, exposure, HDR and colour adjustments.
+- Sky replacement and other editing-tool demonstrations.
+- Bulk image-processing interface with a simulated processing queue.
+- Pricing and subscription interface.
+- Storage and usage overview.
+- Modular image-processing service architecture.
+
+## Image Processing
+
+The project includes a local Python image-processing backend built with FastAPI.
+
+The implemented Pillow-based enhancement process applies:
+
+- Brightness adjustment.
+- Contrast adjustment.
+- Colour enhancement.
+- Sharpness enhancement.
+
+NumPy is used to calculate image statistics, including mean pixel intensity and standard deviation.
+
+**Important implementation note:** The frontend currently uses a demo processing provider by default. Its editing tools simulate results using preview filters and demo assets. The Python backend separately provides actual image enhancement through Pillow. The project does not currently claim that all editing tools use trained AI or machine-learning models.
+
+## Technology Stack
+
+### Frontend
+- React 19
+- TypeScript
+- TanStack Start
+- TanStack Router
+- Vite
+- Tailwind CSS
+- Radix UI
+- Lucide React
+
+### Backend
+- Python
+- FastAPI
+- Uvicorn
+- Pillow
+- NumPy
+- rawpy (RAW image decoding support)
+
+## Backend API Endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/health` | Checks backend availability |
+| POST | `/api/enhance` | Processes an uploaded image |
+| POST | `/api/raw-preview` | Attempts to generate a JPEG preview from a supported RAW image |
+
+The backend runs locally on port `8000`.
+
+RAW decoding is implemented in the backend, but RAW preview integration in the frontend remains limited and experimental.
+
+## Project Setup
+
+### Requirements
+
+- Node.js and npm
+- Python
+- Git
+- Windows, macOS or Linux
+
+### 1. Clone the Repository
+
+```bash
+git clone <YOUR-GITHUB-REPOSITORY-URL>
+cd <YOUR-REPOSITORY-FOLDER>
+```
+
+### 2. Install Frontend Dependencies
+
+```bash
+npm install
+```
+
+### 3. Set Up the Python Backend
+
+Create a virtual environment:
+
+```bash
+python -m venv .venv
+```
+
+Activate it on Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Install the backend dependencies:
+
+```bash
+python -m pip install fastapi uvicorn python-multipart pillow numpy rawpy
+```
+
+### 4. Start the Backend
+
+Run this command from the project root:
+
+```powershell
+python -m uvicorn python_backend.api:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Backend health check:
+
+```text
+http://127.0.0.1:8000/api/health
+```
+
+### 5. Start the Frontend
+
+Open another terminal in the project directory and run:
+
+```bash
 npm run dev
 ```
+
+Open the local URL displayed by Vite in your browser. The frontend development server may select an available port automatically.
+
+## Build and Type Check
+
+To create a production build:
+
+```bash
+npm run build
+```
+
+To check TypeScript:
+
+```bash
+npx tsc --noEmit
+```
+
+## Project Structure
+
+```text
+PIXORA-AI/
+â”œâ”€â”€ python_backend/
+â”‚   â”œâ”€â”€ api.py
+â”‚   â””â”€â”€ image_processor.py
+â”œâ”€â”€ public/
+â”œâ”€â”€ src/
+â”‚   â”œâ”€â”€ components/
+â”‚   â”œâ”€â”€ routes/
+â”‚   â”œâ”€â”€ services/
+â”‚   â””â”€â”€ store/
+â”œâ”€â”€ .gitignore
+â”œâ”€â”€ package.json
+â”œâ”€â”€ package-lock.json
+â””â”€â”€ README.md
+```
+
+## Current Project Status and Future Scope
+
+PIXORA AI is an academic semester project under development.
+
+The current implementation provides a frontend application, project-management interface, demo editing workflows and a working local image-processing backend.
+
+Future improvements may include:
+
+- Integration of trained AI image-enhancement models.
+- Improved RAW image preview and processing integration.
+- Real sky replacement and virtual staging models.
+- Persistent cloud storage.
+- Complete authentication and subscription integrations.
+- Production deployment and performance optimization.
+
+## Academic Submission
+
+**Submitted to:** The Islamia University of Bahawalpur
+**Campus:** Baghdad-ul-Jadeed Campus
+**Department:** Artificial Intelligence
+**Semester:** 3rd Semester
+**Project Session:** Fall 2026
+
+**Group Leader:** Muhammad Amir
+
+---
+
+*PIXORA AI â€“ Improving Real Estate Photography Through Image Processing and AI-Assisted Technology.*

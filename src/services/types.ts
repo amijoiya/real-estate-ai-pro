@@ -17,12 +17,7 @@ export type ToolId =
 export type SkyPreset = "clear-blue" | "sunset" | "golden-hour" | "twilight" | "dawn";
 
 export type StagingRoom =
-  | "living-room"
-  | "bedroom"
-  | "kitchen"
-  | "dining-room"
-  | "home-office"
-  | "bathroom";
+  "living-room" | "bedroom" | "kitchen" | "dining-room" | "home-office" | "bathroom";
 
 export type StagingStyle = "modern" | "scandinavian" | "luxury" | "minimalist" | "coastal";
 
@@ -52,12 +47,24 @@ export const defaultEditSettings: EditSettings = {
   style: "modern",
 };
 
+export interface DemoRenderMetadata {
+  filter: string;
+  overlay?: string | undefined;
+  overlayOpacity?: number | undefined;
+  replacementSrc?: string | undefined;
+  note: string;
+  provider: string;
+  renderedAt: string;
+}
+
 export interface ImageAsset {
   id: string;
   projectId: string;
   name: string;
-  /** Original (unedited) source */
+  /** Browser-displayable source preview; uploaded RAW files use a decoded JPEG here. */
   src: string;
+  /** Original uploaded RAW file; absent for previews and demo-seeded images. */
+  rawSrc?: string | undefined;
   /** Rendered/edited source used by the demo processor */
   editedSrc?: string | undefined;
   format: string;
@@ -68,6 +75,7 @@ export interface ImageAsset {
   createdAt: string;
   appliedTools: ToolId[];
   settings: EditSettings;
+  demoRender?: DemoRenderMetadata | undefined;
   qualityScore?: number | undefined;
 }
 
@@ -88,6 +96,7 @@ export interface ProcessingJob {
   imageName: string;
   projectId: string;
   tool: ToolId;
+  presetId?: string | undefined;
   status: JobStatus;
   progress: number;
   createdAt: string;

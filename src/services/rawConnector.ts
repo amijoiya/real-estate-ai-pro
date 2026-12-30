@@ -1,9 +1,8 @@
 /**
  * RAW connector abstraction.
  *
- * The demo connector only reads file metadata and generates a preview URL from
- * the browser. A production connector (libraw / dcraw-wasm / a server-side
- * worker) can be registered here without any UI change.
+ * Standard images use browser previews. RAW previews are decoded by the local
+ * Python backend, while the original RAW file remains available for processing.
  */
 
 export const RAW_EXTENSIONS = ["dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2"] as const;
@@ -39,27 +38,75 @@ export interface RawConnector {
   decodePreview(file: File): Promise<DecodedPreview>;
 }
 
-/** Demo connector — no real RAW decoding, uses an embedded preview placeholder. */
-const demoRawConnector: RawConnector = {
-  id: "demo",
-  label: "Demo RAW connector",
+const localPythonConnector: RawConnector = {
+  id: "local-python",
+  label: "Local Python RAW decoder",
   async decodePreview(file: File): Promise<DecodedPreview> {
     if (!isRawFile(file.name)) {
       const previewUrl = URL.createObjectURL(file);
       return { previewUrl, width: 1600, height: 1067, decoder: "browser" };
     }
+
+    const formData = new FormData();
+    formData.append("file", file, file.name);
+
+    let response: Response;
+    try {
+      response = await fetch("http://127.0.0.1:8000/api/raw-preview", {
+        method: "POST",
+        body: formData,
+      });
+    } catch {
+      throw new Error(
+        "Could not reach the local Python RAW preview service. Start the backend and try again.",
+      );
+    }
+
+    if (!response.ok) {
+      const body = await response.text();
+      let detail = body;
+      try {
+        const payload: unknown = JSON.parse(body);
+        if (
+          typeof payload === "object" &&
+          payload !== null &&
+          "detail" in payload &&
+          typeof payload.detail === "string"
+        ) {
+          detail = payload.detail;
+        }
+      } catch {
+        // Keep the response body when the backend does not return JSON.
+      }
+      throw new Error(detail || `RAW preview failed (${response.status}).`);
+    }
+
+    if (!response.headers.get("content-type")?.toLowerCase().startsWith("image/jpeg")) {
+      throw new Error("The Python backend did not return a JPEG RAW preview.");
+    }
+
+    const width = Number(response.headers.get("X-Pixora-Width"));
+    const height = Number(response.headers.get("X-Pixora-Height"));
+    if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+      throw new Error("The Python backend returned invalid RAW preview dimensions.");
+    }
+
+    const previewBlob = await response.blob();
+    if (!previewBlob.size) {
+      throw new Error("The Python backend returned an empty RAW preview.");
+    }
+
     return {
-      previewUrl: "",
-      width: 6000,
-      height: 4000,
-      decoder: "demo-stub",
-      note: "RAW decoding runs server-side in production. A placeholder preview is shown in demo mode.",
+      previewUrl: URL.createObjectURL(previewBlob),
+      width,
+      height,
+      decoder: "local-python-rawpy",
     };
   },
 };
 
-const connectors = new Map<string, RawConnector>([[demoRawConnector.id, demoRawConnector]]);
-let activeConnectorId = demoRawConnector.id;
+const connectors = new Map<string, RawConnector>([[localPythonConnector.id, localPythonConnector]]);
+let activeConnectorId = localPythonConnector.id;
 
 export function registerRawConnector(connector: RawConnector) {
   connectors.set(connector.id, connector);
@@ -70,5 +117,5 @@ export function useRawConnector(id: string) {
 }
 
 export function rawConnector(): RawConnector {
-  return connectors.get(activeConnectorId) ?? demoRawConnector;
+  return connectors.get(activeConnectorId) ?? localPythonConnector;
 }
