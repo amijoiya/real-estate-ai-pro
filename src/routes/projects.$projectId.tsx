@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import { DemoRenderImage } from "@/components/DemoRenderImage";
+import { ObjectRemovalEditor } from "@/components/ObjectRemovalEditor";
 import { AppShell } from "@/components/app/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,10 @@ export const Route = createFileRoute("/projects/$projectId")({
   head: () => ({
     meta: [
       { title: "Project Editor — PIXORA AI" },
-      { name: "description", content: "Edit and process real-estate project images in demo mode." },
+      {
+        name: "description",
+        content: "Edit and process real-estate project images with local and demo tools.",
+      },
     ],
   }),
   component: ProjectEditorPage,
@@ -75,7 +79,7 @@ const TOOL_GROUPS: {
       {
         id: "object-removal",
         label: "Object Removal",
-        description: "Clear clutter and reflections",
+        description: "Fill a brushed selection with local OpenCV",
       },
       { id: "privacy-blur", label: "Privacy Blur", description: "Blur plates and faces" },
       { id: "tv-replacement", label: "TV / LCD Replacement", description: "Replace black screens" },
@@ -152,6 +156,10 @@ function ProjectEditorPage() {
   }
 
   function processSelected() {
+    if (activeTool === "object-removal") {
+      toast.error("Paint a mask in the image preview, then apply Object Removal there.");
+      return;
+    }
     if (!selectedImages.length) {
       toast.error("Select at least one image to process.");
       return;
@@ -167,6 +175,22 @@ function ProjectEditorPage() {
   }
 
   const currentJob = focusedImage ? latestJob(focusedImage.id, jobs) : undefined;
+  const objectRemovalProcessing =
+    currentJob?.tool === "object-removal" &&
+    (currentJob.status === "queued" || currentJob.status === "processing");
+
+  function applyObjectRemoval(mask: Blob) {
+    if (!focusedImage) {
+      toast.error("Select an image before using Object Removal.");
+      return;
+    }
+    if (focusedImage.isRaw && !focusedImage.rawSrc) {
+      toast.error("The original RAW file is unavailable. Re-upload this image first.");
+      return;
+    }
+    store.enqueue(focusedImage.id, "object-removal", undefined, mask);
+    toast.success(`Object Removal queued for ${focusedImage.name}.`);
+  }
 
   return (
     <AppShell
@@ -187,8 +211,12 @@ function ProjectEditorPage() {
           <Button variant="outline" asChild>
             <Link to="/bulk">Bulk Queue</Link>
           </Button>
-          <Button onClick={processSelected} disabled={!selectedImages.length}>
-            <Play className="mr-2 h-4 w-4" /> Process Selected
+          <Button
+            onClick={processSelected}
+            disabled={!selectedImages.length || activeTool === "object-removal"}
+          >
+            <Play className="mr-2 h-4 w-4" />
+            {activeTool === "object-removal" ? "Use preview brush" : "Process Selected"}
           </Button>
         </>
       }
@@ -267,7 +295,13 @@ function ProjectEditorPage() {
               </CardHeader>
               <CardContent>
                 {focusedImage ? (
-                  <Preview image={focusedImage} job={currentJob} />
+                  <Preview
+                    image={focusedImage}
+                    job={currentJob}
+                    objectRemovalMode={activeTool === "object-removal"}
+                    objectRemovalProcessing={objectRemovalProcessing}
+                    onApplyObjectRemoval={applyObjectRemoval}
+                  />
                 ) : (
                   <EmptyPreview />
                 )}
@@ -334,59 +368,104 @@ function ImageTile({
   );
 }
 
-function Preview({ image, job }: { image: ImageAsset; job?: ReturnType<typeof latestJob> }) {
-  const beforeSrc = image.isRaw ? image.rawSrc : image.src;
+function Preview({
+  image,
+  job,
+  objectRemovalMode,
+  objectRemovalProcessing,
+  onApplyObjectRemoval,
+}: {
+  image: ImageAsset;
+  job?: ReturnType<typeof latestJob>;
+  objectRemovalMode: boolean;
+  objectRemovalProcessing: boolean;
+  onApplyObjectRemoval: (mask: Blob) => void;
+}) {
+  const beforeSrc = image.isRaw ? (image.rawSrc ? image.src : undefined) : image.src;
 
   return (
     <div className="space-y-3">
-      {image.isRaw && !beforeSrc ? (
-        <p className="text-sm text-destructive">
-          The original RAW file is unavailable. Re-upload this image to compare its enhanced
-          result.
-        </p>
-      ) : image.editedSrc && beforeSrc ? (
-        <BeforeAfterSlider
-          key={image.id}
-          beforeSrc={beforeSrc}
-          afterSrc={image.editedSrc}
-          className="aspect-16/10"
-          beforeLabel="Original"
-          afterLabel="Edited"
-        />
-      ) : image.demoRender ? (
-        <div className="space-y-3">
-          <DemoRenderImage
-            src={image.src}
-            alt={image.name}
-            render={image.demoRender}
-            className="aspect-16/10 rounded-xl"
+      {objectRemovalMode ? (
+        <>
+          {image.editedSrc && beforeSrc ? (
+            <BeforeAfterSlider
+              key={image.id}
+              beforeSrc={beforeSrc}
+              afterSrc={image.editedSrc}
+              className="aspect-16/10"
+              beforeLabel="Original"
+              afterLabel="Processed"
+            />
+          ) : null}
+          <ObjectRemovalEditor
+            key={`object-removal-${image.id}`}
+            imageSrc={image.src}
+            originalAvailable={!image.isRaw || Boolean(image.rawSrc)}
+            isRaw={image.isRaw}
+            originalWidth={image.width}
+            originalHeight={image.height}
+            isProcessing={objectRemovalProcessing}
+            onApply={onApplyObjectRemoval}
           />
-          <p className="text-sm text-muted-foreground">Demo Result: {image.demoRender.note}</p>
-        </div>
+        </>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-muted">
-          <img
-            src={beforeSrc ?? image.src}
-            alt={image.name}
-            className="max-h-128 w-full object-contain"
-          />
-        </div>
+        <>
+          {image.isRaw && !beforeSrc ? (
+            <p className="text-sm text-destructive">
+              The original RAW file is unavailable. Re-upload this image to compare its enhanced
+              result.
+            </p>
+          ) : image.editedSrc && beforeSrc ? (
+            <BeforeAfterSlider
+              key={image.id}
+              beforeSrc={beforeSrc}
+              afterSrc={image.editedSrc}
+              className="aspect-16/10"
+              beforeLabel="Original"
+              afterLabel="Edited"
+            />
+          ) : image.demoRender ? (
+            <div className="space-y-3">
+              <DemoRenderImage
+                src={image.src}
+                alt={image.name}
+                render={image.demoRender}
+                className="aspect-16/10 rounded-xl"
+              />
+              <p className="text-sm text-muted-foreground">Demo Result: {image.demoRender.note}</p>
+            </div>
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-border bg-muted">
+              <img
+                src={beforeSrc ?? image.src}
+                alt={image.name}
+                className="max-h-128 w-full object-contain"
+              />
+            </div>
+          )}
+        </>
       )}
       {job && (job.status === "queued" || job.status === "processing") ? (
         <div className="space-y-2">
           <div className="flex justify-between text-sm">
-            <span>Demo processing</span>
+            <span>
+              {job.tool === "object-removal" ? "Local OpenCV processing" : "Demo processing"}
+            </span>
             <span>{job.progress}%</span>
           </div>
           <Progress value={job.progress} />
         </div>
       ) : null}
-      {image.isRaw ? (
-        <p className="text-sm text-warning">
-          RAW Preview Unavailable in Demo Mode. The file metadata is preserved; a real RAW decoder
-          is required for an image preview.
+      {job?.status === "failed" && job.message ? (
+        <p className="text-sm text-destructive" role="alert">
+          {job.message}
         </p>
-      ) : !image.editedSrc && !image.demoRender ? (
+      ) : null}
+      {image.isRaw && !image.rawSrc ? (
+        <p className="text-sm text-warning">
+          The original RAW file is unavailable. Re-upload it to run local processing.
+        </p>
+      ) : !image.isRaw && !image.editedSrc && !image.demoRender ? (
         <p className="text-sm text-muted-foreground">
           AI preview will appear after processing. Full-resolution output will be available when a
           real processing provider is connected.
@@ -420,7 +499,13 @@ function ToolsPanel({
     <Card className="h-fit xl:sticky xl:top-24">
       <CardHeader>
         <CardTitle>Editing tools</CardTitle>
-        <CardDescription>Demo processor · no external model connected</CardDescription>
+        <CardDescription>
+          {activeTool === "object-removal"
+            ? "Local OpenCV inpainting · one focused image at a time"
+            : activeTool === "auto-enhance"
+              ? "Local Python image processing"
+              : "Demo processor · no external model connected"}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         {TOOL_GROUPS.map((group) => (
@@ -489,8 +574,15 @@ function ToolsPanel({
             />
           ) : null}
           <div className="flex gap-2">
-            <Button className="flex-1" onClick={onProcess} disabled={!focusedImage}>
-              <Sparkles className="mr-2 h-4 w-4" /> Apply {labelForTool(activeTool)}
+            <Button
+              className="flex-1"
+              onClick={onProcess}
+              disabled={!focusedImage || activeTool === "object-removal"}
+            >
+              <Sparkles className="mr-2 h-4 w-4" />
+              {activeTool === "object-removal"
+                ? "Paint in preview"
+                : `Apply ${labelForTool(activeTool)}`}
             </Button>
             <Button
               variant="outline"

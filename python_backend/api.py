@@ -5,15 +5,19 @@ import tempfile
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from PIL import Image
+from PIL import Image, ImageOps
+from starlette.concurrency import run_in_threadpool
 
 from python_backend.image_processor import enhance_image
 
 RAW_EXTENSIONS = {".dng", ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf", ".rw2"}
+STANDARD_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
 MAX_STANDARD_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_RAW_UPLOAD_BYTES = 60 * 1024 * 1024
 MAX_RAW_PIXELS = 100_000_000
 RAW_PREVIEW_MAX_DIMENSION = 2560
+MAX_OBJECT_REMOVAL_PIXELS = 40_000_000
+MAX_OBJECT_REMOVAL_MASK_BYTES = 60 * 1024 * 1024
 
 app = FastAPI(
     title="PIXORA AI Backend",
@@ -42,7 +46,11 @@ app.add_middleware(
 )
 
 
-def decode_raw_image(input_path: Path, no_auto_bright: bool = False) -> Image.Image:
+def decode_raw_image(
+    input_path: Path,
+    no_auto_bright: bool = False,
+    max_pixels: int = MAX_RAW_PIXELS,
+) -> Image.Image:
     try:
         import rawpy
     except (ImportError, OSError) as error:
@@ -54,10 +62,10 @@ def decode_raw_image(input_path: Path, no_auto_bright: bool = False) -> Image.Im
     try:
         with rawpy.imread(str(input_path)) as raw_image:
             sizes = raw_image.sizes
-            if sizes.width * sizes.height > MAX_RAW_PIXELS:
+            if sizes.width * sizes.height > max_pixels:
                 raise HTTPException(
                     status_code=413,
-                    detail="RAW image resolution must be 100 megapixels or smaller.",
+                    detail=f"RAW image resolution must be {max_pixels // 1_000_000} megapixels or smaller.",
                 )
             rgb = raw_image.postprocess(output_bps=8, no_auto_bright=no_auto_bright)
         return Image.fromarray(rgb).convert("RGB")
@@ -67,6 +75,170 @@ def decode_raw_image(input_path: Path, no_auto_bright: bool = False) -> Image.Im
         raise HTTPException(
             status_code=422,
             detail="RAW decoding failed. The file may be corrupt or unsupported.",
+        ) from error
+
+
+def process_object_removal(
+    image_data: bytes,
+    mask_data: bytes,
+    extension: str,
+) -> tuple[bytes, int, int]:
+    try:
+        import cv2
+        import numpy as np
+    except (ImportError, OSError) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Object Removal requires OpenCV and NumPy in the Python environment running this API.",
+        ) from error
+
+    if extension in RAW_EXTENSIONS:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_path = Path(temp_dir) / f"original_image{extension}"
+            input_path.write_bytes(image_data)
+            source = decode_raw_image(input_path, max_pixels=MAX_OBJECT_REMOVAL_PIXELS)
+    else:
+        try:
+            with Image.open(BytesIO(image_data)) as uploaded_image:
+                width, height = uploaded_image.size
+                if width * height > MAX_OBJECT_REMOVAL_PIXELS:
+                    raise HTTPException(
+                        status_code=413,
+                        detail="Image resolution must be 40 megapixels or smaller for Object Removal.",
+                    )
+                source = ImageOps.exif_transpose(uploaded_image).convert("RGB")
+        except HTTPException:
+            raise
+        except Exception as error:
+            raise HTTPException(
+                status_code=422,
+                detail="Original image is invalid or corrupt.",
+            ) from error
+
+    try:
+        with Image.open(BytesIO(mask_data)) as uploaded_mask:
+            if uploaded_mask.format != "PNG":
+                raise HTTPException(status_code=400, detail="The removal mask must be a PNG image.")
+            mask_width, mask_height = uploaded_mask.size
+            if mask_width * mask_height > MAX_OBJECT_REMOVAL_PIXELS:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Removal mask dimensions exceed the 40-megapixel processing limit.",
+                )
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Removal mask is invalid or corrupt. Generate a PNG mask and try again.",
+        ) from error
+
+    width, height = source.size
+    if (mask_width, mask_height) != (width, height):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Removal mask dimensions ({mask_width}x{mask_height}) do not match "
+                f"the original image ({width}x{height})."
+            ),
+        )
+
+    decoded_mask = cv2.imdecode(
+        np.frombuffer(mask_data, dtype=np.uint8),
+        cv2.IMREAD_UNCHANGED,
+    )
+    if decoded_mask is None:
+        raise HTTPException(status_code=422, detail="Could not decode the PNG removal mask.")
+    if decoded_mask.shape[:2] != (height, width):
+        raise HTTPException(
+            status_code=422,
+            detail="Decoded removal mask dimensions do not match the original image.",
+        )
+    if decoded_mask.ndim == 2:
+        mask_channel = decoded_mask
+    elif decoded_mask.shape[2] == 4:
+        mask_channel = decoded_mask[:, :, 3]
+    elif decoded_mask.shape[2] == 3:
+        mask_channel = cv2.cvtColor(decoded_mask, cv2.COLOR_BGR2GRAY)
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail="Removal mask must be a grayscale, RGB, or RGBA PNG.",
+        )
+
+    binary_mask = np.where(mask_channel > 127, 255, 0).astype(np.uint8)
+    if not np.any(binary_mask):
+        raise HTTPException(
+            status_code=400,
+            detail="The removal mask is empty. Paint over the object before applying.",
+        )
+
+    binary_mask = cv2.dilate(
+        binary_mask,
+        np.ones((3, 3), dtype=np.uint8),
+        iterations=1,
+    )
+    probe_scale = min(1.0, 1024.0 / max(width, height))
+    probe_width = max(1, int(round(width * probe_scale)))
+    probe_height = max(1, int(round(height * probe_scale)))
+    if (probe_width, probe_height) == (width, height):
+        radius_probe_mask = binary_mask
+    else:
+        radius_probe_mask = cv2.resize(
+            binary_mask,
+            (probe_width, probe_height),
+            interpolation=cv2.INTER_AREA,
+        )
+        radius_probe_mask = np.where(
+            radius_probe_mask > 0,
+            255,
+            0,
+        ).astype(np.uint8)
+    probe_selected = radius_probe_mask > 0
+    if np.any(probe_selected):
+        probe_distances = cv2.distanceTransform(radius_probe_mask, cv2.DIST_L2, 3)
+        mask_depth = float(
+            np.percentile(probe_distances[probe_selected], 75)
+            * max(width / probe_width, height / probe_height)
+        )
+    else:
+        mask_depth = 0.0
+    dimension_radius = max(2, min(5, int(np.ceil(min(width, height) / 192.0))))
+    mask_radius = max(2, min(5, int(np.ceil(mask_depth / 2.0))))
+    inpaint_radius = float(min(dimension_radius, mask_radius))
+
+    try:
+        source_bgr = cv2.cvtColor(np.asarray(source), cv2.COLOR_RGB2BGR)
+        result = cv2.inpaint(
+            source_bgr,
+            binary_mask,
+            inpaint_radius,
+            cv2.INPAINT_TELEA,
+        )
+        encoded, jpeg = cv2.imencode(
+            ".jpg",
+            result,
+            [cv2.IMWRITE_JPEG_QUALITY, 95],
+        )
+        if not encoded:
+            raise HTTPException(
+                status_code=422,
+                detail="OpenCV could not encode the removal result as a JPEG.",
+            )
+        return jpeg.tobytes(), width, height
+    except HTTPException:
+        raise
+    except cv2.error as error:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "OpenCV could not reconstruct this area. Try a tighter mask or a smaller image."
+            ),
+        ) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Object Removal could not process this image and mask.",
         ) from error
 
 
@@ -142,6 +314,95 @@ async def raw_preview(file: UploadFile = File(...)):
         ) from error
     finally:
         await file.close()
+
+
+@app.post("/api/object-removal")
+async def object_removal(
+    file: UploadFile = File(...),
+    mask: UploadFile = File(...),
+):
+    try:
+        filename = file.filename or ""
+        extension = Path(filename).suffix.lower()
+        is_raw = extension in RAW_EXTENSIONS
+        if not is_raw and extension not in STANDARD_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail="Upload a supported JPG, PNG, TIFF, WebP, or camera RAW image.",
+            )
+
+        content_type = (file.content_type or "").lower().split(";", 1)[0].strip()
+        if is_raw:
+            if (
+                content_type
+                and content_type != "application/octet-stream"
+                and not content_type.startswith("image/")
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="RAW uploads must use application/octet-stream or an image MIME type.",
+                )
+            max_upload_bytes = MAX_RAW_UPLOAD_BYTES
+        else:
+            if not content_type.startswith("image/"):
+                raise HTTPException(status_code=400, detail="Please upload a valid image.")
+            max_upload_bytes = MAX_STANDARD_UPLOAD_BYTES
+
+        mask_filename = mask.filename or ""
+        mask_content_type = (mask.content_type or "").lower().split(";", 1)[0].strip()
+        if Path(mask_filename).suffix.lower() != ".png" or mask_content_type != "image/png":
+            raise HTTPException(
+                status_code=400,
+                detail="The removal mask must be uploaded as a PNG image.",
+            )
+
+        image_data = await file.read(max_upload_bytes + 1)
+        if not image_data:
+            raise HTTPException(status_code=400, detail="Uploaded original image is empty.")
+        if len(image_data) > max_upload_bytes:
+            limit_mb = max_upload_bytes // (1024 * 1024)
+            file_type = "RAW image" if is_raw else "Image"
+            raise HTTPException(
+                status_code=413,
+                detail=f"{file_type} must be {limit_mb} MB or smaller.",
+            )
+
+        mask_data = await mask.read(MAX_OBJECT_REMOVAL_MASK_BYTES + 1)
+        if not mask_data:
+            raise HTTPException(status_code=400, detail="Uploaded removal mask is empty.")
+        if len(mask_data) > MAX_OBJECT_REMOVAL_MASK_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Removal mask must be 60 MB or smaller.",
+            )
+
+        output_bytes, width, height = await run_in_threadpool(
+            process_object_removal,
+            image_data,
+            mask_data,
+            extension,
+        )
+        return StreamingResponse(
+            BytesIO(output_bytes),
+            media_type="image/jpeg",
+            headers={
+                "Cache-Control": "no-store",
+                "X-Pixora-Width": str(width),
+                "X-Pixora-Height": str(height),
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=422,
+            detail="Object Removal failed while processing the original image and mask.",
+        ) from error
+    finally:
+        try:
+            await file.close()
+        finally:
+            await mask.close()
 
 
 @app.post("/api/enhance")

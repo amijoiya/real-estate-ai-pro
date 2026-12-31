@@ -62,7 +62,11 @@ function DashboardPage() {
   const selectedImages = projectImages.filter((image) => selectedImageIds.includes(image.id));
   const activeImageId = selectedImageIds[selectedImageIds.length - 1];
   const previewImage = projectImages.find((image) => image.id === activeImageId);
-  const previewBeforeSrc = previewImage?.isRaw ? previewImage.rawSrc : previewImage?.src;
+  const previewBeforeSrc = previewImage?.isRaw
+    ? previewImage.rawSrc
+      ? previewImage.src
+      : undefined
+    : previewImage?.src;
 
   useEffect(() => {
     if (!selectedProjectId && projects[0]) setSelectedProjectId(projects[0].id);

@@ -281,7 +281,12 @@ export const store = {
     emit();
   },
 
-  enqueue(imageId: string, tool: ToolId, presetId?: string): ProcessingJob {
+  enqueue(
+    imageId: string,
+    tool: ToolId,
+    presetId?: string,
+    objectRemovalMask?: Blob,
+  ): ProcessingJob {
     const image = state.images.find((i) => i.id === imageId);
     const job: ProcessingJob = {
       id: uid(),
@@ -293,9 +298,13 @@ export const store = {
       status: "queued",
       progress: 0,
       createdAt: new Date().toISOString(),
-      provider: tool === "auto-enhance"
-        ? "local-python"
-        : aiProcessingService.activeProvider().id,
+      provider:
+        tool === "auto-enhance"
+          ? "local-python"
+          : tool === "object-removal"
+            ? "local-opencv"
+            : aiProcessingService.activeProvider().id,
+      objectRemovalMask,
     };
     state.jobs = [job, ...state.jobs];
     emit();
@@ -358,6 +367,7 @@ async function finishJob(jobId: string) {
       fileName: image.name,
       src: image.src,
       rawSrc: image.rawSrc,
+      objectRemovalMask: job.objectRemovalMask,
       tool: job.tool,
       settings: image.settings,
       assets: {
@@ -379,12 +389,25 @@ async function finishJob(jobId: string) {
         provider: job.provider,
         renderedAt: new Date().toISOString(),
       },
-      qualityScore: 88 + Math.round(Math.random() * 11),
+      ...(job.tool === "object-removal"
+        ? {}
+        : {
+            qualityScore: 88 + Math.round(Math.random() * 11),
+          }),
     });
-    store.updateJob(jobId, { status: "completed", progress: 100 });
+    store.updateJob(jobId, {
+      status: "completed",
+      progress: 100,
+      objectRemovalMask: undefined,
+    });
     store.incrementUsage(1);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Demo processing failed.";
+    const message =
+      error instanceof Error
+        ? error.message
+        : job.tool === "object-removal"
+          ? "Local OpenCV object removal failed."
+          : "Demo processing failed.";
     store.updateJob(jobId, { status: "failed", progress: 100, message });
   }
 }

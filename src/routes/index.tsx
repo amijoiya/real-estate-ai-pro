@@ -98,7 +98,7 @@ const FAQ = [
   },
   {
     q: "Is this a live AI model right now?",
-    a: "This build runs in a clearly labelled demo processing mode — results are simulated in the browser. The service layer is built so a real model provider can be connected without changing the interface.",
+    a: "Auto Enhance and Object Removal run locally with Pillow and OpenCV. Other editing tools currently use browser-based demo previews; images are not sent to a cloud model.",
   },
 ];
 
