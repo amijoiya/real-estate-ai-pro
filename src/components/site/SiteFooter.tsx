@@ -53,8 +53,8 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="border-t border-border px-4 py-6 text-center text-xs text-muted-foreground sm:px-6">
-        © {new Date().getFullYear()} PIXORA AI. Demo processing mode — images are simulated, not
-        sent to an external model.
+        © {new Date().getFullYear()} PIXORA AI. Auto Enhance and Object Removal run locally; other
+        editing tools use demo previews.
       </div>
     </footer>
   );

@@ -75,10 +75,10 @@ export function AppShell({
         </nav>
         <div className="mx-3 mt-4 rounded-xl border border-sidebar-border bg-background/40 p-4">
           <Badge variant="secondary" className="mb-2 gap-1">
-            <Sparkles className="h-3 w-3" /> Demo mode
+            <Sparkles className="h-3 w-3" /> Local + demo tools
           </Badge>
           <p className="text-xs text-muted-foreground">
-            Edits are simulated locally. Connect a provider in Admin to run real models.
+            Auto Enhance and Object Removal run locally; other editing tools use demo previews.
           </p>
         </div>
         <div className="absolute inset-x-0 bottom-0 border-t border-sidebar-border p-4">

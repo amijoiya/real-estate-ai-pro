@@ -74,6 +74,10 @@ function BulkPage() {
       toast.error("Choose a valid tool or preset.");
       return;
     }
+    if (selectedTool === "object-removal") {
+      toast.error("Object Removal needs a brush mask. Open an image in its Project Editor.");
+      return;
+    }
     selectedImageIds.forEach((imageId) =>
       store.enqueue(imageId, selectedTool, selectionMode === "preset" ? presetId : undefined),
     );
@@ -218,7 +222,9 @@ function BulkPage() {
           <Card className="h-fit">
             <CardHeader>
               <CardTitle>Processing setup</CardTitle>
-              <CardDescription>Demo processing is simulated locally.</CardDescription>
+              <CardDescription>
+                Auto Enhance uses the local Python backend; other bulk tools remain simulated.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-2">
@@ -242,7 +248,11 @@ function BulkPage() {
                   </SelectTrigger>
                   <SelectContent>
                     {TOOLS.map((tool) => (
-                      <SelectItem key={tool.id} value={tool.id}>
+                      <SelectItem
+                        key={tool.id}
+                        value={tool.id}
+                        disabled={tool.id === "object-removal"}
+                      >
                         {tool.label}
                       </SelectItem>
                     ))}
@@ -265,7 +275,9 @@ function BulkPage() {
               <p className="text-xs text-muted-foreground">
                 {selectionMode === "preset"
                   ? selectedPreset?.description
-                  : TOOLS.find((tool) => tool.id === toolId)?.description}
+                  : toolId === "object-removal"
+                    ? "Object Removal requires a per-image brush mask; use the Project Editor."
+                    : TOOLS.find((tool) => tool.id === toolId)?.description}
               </p>
               <Button
                 className="w-full"
@@ -355,6 +367,11 @@ function QueueTable({
                 {project?.name ?? "Unknown project"}
                 <ChevronRight className="h-3 w-3" />
               </button>
+              {job.status === "failed" && job.message ? (
+                <p className="mt-1 text-xs text-destructive" role="alert">
+                  {job.message}
+                </p>
+              ) : null}
             </div>
             <div className="text-sm">
               {job.presetId

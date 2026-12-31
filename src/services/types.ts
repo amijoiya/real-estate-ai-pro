@@ -102,6 +102,7 @@ export interface ProcessingJob {
   createdAt: string;
   provider: string;
   message?: string | undefined;
+  objectRemovalMask?: Blob | undefined;
 }
 
 export interface ToolDefinition {
@@ -134,8 +135,8 @@ export const TOOLS: ToolDefinition[] = [
   },
   {
     id: "object-removal",
-    label: "Object & Reflection Removal",
-    description: "Clear clutter, cables and reflections.",
+    label: "Object Removal",
+    description: "Fill a brushed selection using local OpenCV inpainting.",
     credits: 3,
   },
   {

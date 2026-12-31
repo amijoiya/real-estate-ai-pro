@@ -1,10 +1,9 @@
 /**
  * AI processing service layer.
  *
- * Every AI action in the product goes through this module. The shipped
- * implementation is `demoProvider` — a clearly labelled simulation that renders
- * results with CSS/canvas filters and timed jobs. Swapping in a real model is a
- * single `registerProvider` + `useProvider` call; no UI code changes.
+ * Processing is routed through this module. Auto Enhance uses the local Python
+ * processor, Object Removal uses local OpenCV, and remaining tools use the demo
+ * provider until real local implementations are added.
  */
 import type { EditSettings, ToolId } from "./types";
 import { isRawFile } from "./rawConnector";
@@ -27,6 +26,7 @@ export interface ProcessRequest {
   fileName: string;
   src: string;
   rawSrc?: string | undefined;
+  objectRemovalMask?: Blob | undefined;
   tool: ToolId;
   settings: EditSettings;
   /** Demo-only hints so the simulation can swap in matching sample assets. */
@@ -102,7 +102,7 @@ export const demoProvider: AiProvider = {
           note: `${s.room} staged in ${s.style} style.`,
         };
       case "object-removal":
-        return { filter: baseFilter(s, strength * 0.5), note: "Clutter and reflections removed." };
+        throw new Error("Object Removal uses the local OpenCV processor.");
       case "tv-replacement":
         return { filter: baseFilter(s, strength * 0.4), note: "Screen content replaced." };
       case "privacy-blur":
@@ -170,6 +170,89 @@ export const localPythonProvider: AiProvider = {
   },
 };
 
+export const localOpenCvProvider: AiProvider = {
+  id: "local-opencv",
+  label: "Local OpenCV Inpainting",
+  mode: "live",
+  latency: 1200,
+  async process(req) {
+    if (req.tool !== "object-removal") {
+      throw new Error("Local OpenCV currently supports Object Removal only.");
+    }
+    if (!req.objectRemovalMask?.size) {
+      throw new Error("Paint over the object in the image preview before applying removal.");
+    }
+
+    const raw = isRawFile(req.fileName);
+    const sourceUrl = raw ? req.rawSrc : req.src;
+    if (!sourceUrl) {
+      throw new Error(
+        "The original image is unavailable. Re-upload this image before removing an object.",
+      );
+    }
+
+    let originalResponse: Response;
+    try {
+      originalResponse = await fetch(sourceUrl);
+    } catch {
+      throw new Error("Could not read the original image for local object removal.");
+    }
+    if (!originalResponse.ok) {
+      throw new Error("Could not read the original image for local object removal.");
+    }
+
+    const formData = new FormData();
+    formData.append("file", await originalResponse.blob(), req.fileName);
+    formData.append(
+      "mask",
+      req.objectRemovalMask,
+      `${req.fileName.replace(/\.[^.]+$/, "")}-mask.png`,
+    );
+
+    let response: Response;
+    try {
+      response = await fetch("http://127.0.0.1:8000/api/object-removal", {
+        method: "POST",
+        body: formData,
+      });
+    } catch {
+      throw new Error(
+        "Could not reach the local OpenCV service. Start the Python backend and try again.",
+      );
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      let detail = errorBody;
+      try {
+        const payload: unknown = JSON.parse(errorBody);
+        if (
+          typeof payload === "object" &&
+          payload !== null &&
+          "detail" in payload &&
+          typeof payload.detail === "string"
+        ) {
+          detail = payload.detail;
+        }
+      } catch {
+        // Keep the response body when the backend does not return JSON.
+      }
+      throw new Error(detail || `OpenCV object removal failed (${response.status}).`);
+    }
+
+    const processedBlob = await response.blob();
+    if (!processedBlob.type.startsWith("image/jpeg") || !processedBlob.size) {
+      throw new Error("The local OpenCV service did not return a valid JPEG image.");
+    }
+
+    return {
+      filter: "none",
+      editedSrc: URL.createObjectURL(processedBlob),
+      note: "Object removed locally with OpenCV inpainting.",
+    };
+  },
+};
+
 /** Placeholder entries so the admin panel can demonstrate provider swapping. */
 export const providerCatalogue: AiProvider[] = [
   demoProvider,
@@ -231,5 +314,7 @@ export const aiProcessingService = {
   process: (req: ProcessRequest) =>
     req.tool === "auto-enhance"
       ? localPythonProvider.process(req)
-      : activeProvider().process(req),
+      : req.tool === "object-removal"
+        ? localOpenCvProvider.process(req)
+        : activeProvider().process(req),
 };
